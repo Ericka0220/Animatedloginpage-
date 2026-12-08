@@ -1,0 +1,531 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dragon Login</title>
+
+<style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: #09090b;
+  color: #eee5df;
+  font-family: Georgia, serif;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+.login {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: 10%;
+  transform: translateY(-50%);
+  width: 340px;
+  padding: 40px;
+  background: rgba(15, 13, 16, .88);
+  border: 1px solid #67252c;
+  box-shadow: 0 0 50px #000;
+}
+
+h1 {
+  font-size: 32px;
+  color: #d7a6a0;
+  margin-bottom: 10px;
+}
+
+p {
+  color: #999;
+  margin-bottom: 25px;
+  font-size: 13px;
+}
+
+label {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin: 18px 0 8px;
+}
+
+input {
+  width: 100%;
+  padding: 13px;
+  background: #171417;
+  border: 1px solid #493137;
+  color: white;
+  outline: none;
+}
+
+button {
+  width: 100%;
+  margin-top: 25px;
+  padding: 15px;
+  background: #872b35;
+  color: white;
+  border: 0;
+  cursor: pointer;
+  letter-spacing: 2px;
+}
+
+button:hover {
+  background: #b43c49;
+}
+
+@media(max-width: 750px) {
+  .login {
+    right: 50%;
+    top: auto;
+    bottom: 25px;
+    transform: translateX(50%);
+    width: min(340px, 90%);
+    padding: 25px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="dragonCanvas"></canvas>
+
+<div class="login">
+  <h1>Enter the Realm</h1>
+  <p>Your story awaits beyond the veil.</p>
+
+  <form id="loginForm">
+    <label>EMAIL ADDRESS</label>
+    <input type="email" placeholder="you@example.com" required>
+
+    <label>PASSWORD</label>
+    <input type="password" placeholder="Password" required>
+
+    <button type="submit">ENTER THE REALM ↗</button>
+    <p id="message" style="margin-top:15px"></p>
+  </form>
+</div>
+
+<script>
+const canvas = document.getElementById("dragonCanvas");
+const ctx = canvas.getContext("2d");
+
+let W, H, dpr;
+let history = [];
+let particles = [];
+
+const SEGMENTS = 100;
+const SPINE_GAP = 3;
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth;
+  H = innerHeight;
+
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+addEventListener("resize", resize);
+resize();
+
+// Dragon movement path
+let time = 0;
+
+function dragonPosition(t) {
+  const scale = Math.min(W, H) * 0.34;
+
+  return {
+    x: W * 0.39 +
+       Math.cos(t * 0.55) * scale * 0.85 +
+       Math.sin(t * 1.1) * scale * 0.16,
+
+    y: H * 0.48 +
+       Math.sin(t * 0.8) * scale * 0.65 +
+       Math.sin(t * 1.5) * scale * 0.12
+  };
+}
+
+// Smooth curve through the dragon's skeleton points
+function curve(points, t) {
+  const i = Math.floor(t);
+  const f = t - i;
+
+  const p0 = points[Math.max(0, i - 1)];
+  const p1 = points[i];
+  const p2 = points[Math.min(points.length - 1, i + 1)];
+  const p3 = points[Math.min(points.length - 1, i + 2)];
+
+  const f2 = f * f;
+  const f3 = f2 * f;
+
+  return {
+    x: 0.5 * (
+      2*p1.x +
+      (-p0.x+p2.x)*f +
+      (2*p0.x-5*p1.x+4*p2.x-p3.x)*f2 +
+      (-p0.x+3*p1.x-3*p2.x+p3.x)*f3
+    ),
+    y: 0.5 * (
+      2*p1.y +
+      (-p0.y+p2.y)*f +
+      (2*p0.y-5*p1.y+4*p2.y-p3.y)*f2 +
+      (-p0.y+3*p1.y-3*p2.y+p3.y)*f3
+    )
+  };
+}
+
+function drawWings(body) {
+  if (body.length < 25) return;
+
+  // Wing attachment point on the upper body
+  const shoulder = body[16];
+  const before = body[15];
+  const after = body[17];
+
+  const angle = Math.atan2(
+    after.y - before.y,
+    after.x - before.x
+  );
+
+  // Continuous wing flapping
+  const flap = Math.sin(time * 3.2) * 0.55;
+
+  ctx.save();
+  ctx.translate(shoulder.x, shoulder.y);
+  ctx.rotate(angle);
+
+  function wing(side) {
+    ctx.save();
+    ctx.scale(1, side);
+    ctx.rotate(flap);
+
+    const span = 105;
+
+    // Outer wing membrane
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(35, -span * .9, 105, -span);
+    ctx.quadraticCurveTo(90, -55, 125, -20);
+    ctx.quadraticCurveTo(85, -38, 70, 12);
+    ctx.quadraticCurveTo(40, -5, 0, 0);
+
+    ctx.fillStyle = "rgba(117, 29, 39, .85)";
+    ctx.strokeStyle = "#d9b6aa";
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+
+    // Wing bones and fingers
+    const tips = [
+      [105, -span],
+      [125, -20],
+      [70, 12]
+    ];
+
+    tips.forEach(([x, y], i) => {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(x * .5, y * .65, x, y);
+
+      ctx.strokeStyle = "#e3c3b7";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    });
+
+    // Membrane details
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(55, -48, 105, -span);
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(65, -15, 125, -20);
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(45, 5, 70, 12);
+
+    ctx.strokeStyle = "rgba(238, 207, 193, .65)";
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Both wings
+  wing(-1);
+  wing(1);
+
+  ctx.restore();
+}
+
+function drawDragon() {
+
+  // Head leads the movement.
+  const head = dragonPosition(time);
+// Animate the dragon's wings
+drawWings(body);
+  history.unshift(head);
+
+  if (history.length > SEGMENTS * 5) {
+    history.pop();
+  }
+
+  const body = [];
+
+  for (let i = 0; i < SEGMENTS; i++) {
+    const index = i * 3;
+
+    if (history[index]) {
+      body.push(history[index]);
+    }
+  }
+
+  if (body.length < 10) return;
+
+  // Body follows the head continuously.
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Main body.
+  for (let i = body.length - 2; i >= 0; i--) {
+
+    const p = body[i];
+    const next = body[i + 1];
+
+    const progress = i / body.length;
+    const thickness = 17 * (1 - progress) + 2;
+
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(next.x, next.y);
+
+    ctx.strokeStyle = i % 2 === 0
+      ? "#d6c2b9"
+      : "#8f3038";
+
+    ctx.lineWidth = thickness;
+    ctx.stroke();
+  }
+
+  // Belly scales.
+  for (let i = 5; i < body.length - 4; i += 5) {
+
+    const p = body[i];
+    const before = body[i - 1];
+    const after = body[i + 1];
+
+    const angle = Math.atan2(
+      after.y - before.y,
+      after.x - before.x
+    );
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(angle);
+
+    ctx.strokeStyle = "rgba(235,211,198,.65)";
+    ctx.lineWidth = 1.4;
+
+    ctx.beginPath();
+    ctx.moveTo(-5, -5);
+    ctx.quadraticCurveTo(0, 3, 5, -5);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Individual moving dorsal spines.
+  for (let i = 4; i < body.length - 3; i += SPINE_GAP) {
+
+    const p = body[i];
+    const before = body[i - 1];
+    const after = body[i + 1];
+
+    const angle = Math.atan2(
+      after.y - before.y,
+      after.x - before.x
+    );
+
+    const progress = i / body.length;
+    const size = 13 * (1 - progress) + 2;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(angle - Math.PI / 2);
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(
+      size * .5, -size * .8,
+      size * .3, -size * 1.8
+    );
+
+    ctx.strokeStyle = "#d8b7ae";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Flowing tail tip.
+  const tail = body[body.length - 1];
+  const previous = body[body.length - 2];
+
+  const tailAngle = Math.atan2(
+    tail.y - previous.y,
+    tail.x - previous.x
+  );
+
+  ctx.save();
+  ctx.translate(tail.x, tail.y);
+  ctx.rotate(tailAngle);
+
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-24, -9);
+  ctx.lineTo(-14, 0);
+  ctx.lineTo(-24, 9);
+  ctx.closePath();
+
+  ctx.fillStyle = "#a53b43";
+  ctx.fill();
+  ctx.restore();
+
+  // Dragon head follows the direction of travel.
+  const neck = body[1];
+
+  const headAngle = Math.atan2(
+    head.y - neck.y,
+    head.x - neck.x
+  );
+
+  ctx.save();
+  ctx.translate(head.x, head.y);
+  ctx.rotate(headAngle);
+
+  // Skull and muzzle.
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22, 13, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "#181316";
+  ctx.fill();
+  ctx.strokeStyle = "#e1c7bb";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Snout.
+  ctx.beginPath();
+  ctx.moveTo(12, -7);
+  ctx.lineTo(39, -3);
+  ctx.lineTo(34, 5);
+  ctx.lineTo(12, 7);
+  ctx.fillStyle = "#242024";
+  ctx.fill();
+  ctx.stroke();
+
+  // Eye.
+  ctx.beginPath();
+  ctx.arc(8, -5, 3, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffb66c";
+  ctx.shadowColor = "#ff4c38";
+  ctx.shadowBlur = 12;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Horns.
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(-5, side * 7);
+    ctx.quadraticCurveTo(-12, side * 23, -25, side * 27);
+    ctx.strokeStyle = "#e1c7bb";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // Whiskers.
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(25, side * 3);
+    ctx.bezierCurveTo(
+      43, side * 15,
+      54, side * 25,
+      69, side * (20 + Math.sin(time * 3) * 8)
+    );
+
+    ctx.strokeStyle = "#e5c5b8";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+  ctx.restore();
+}
+
+// Floating embers
+function createParticles() {
+  particles = Array.from({length: 45}, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    speed: .3 + Math.random() * .8,
+    size: 1 + Math.random() * 2
+  }));
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    p.y -= p.speed;
+
+    if (p.y < 0) {
+      p.y = H;
+      p.x = Math.random() * W;
+    }
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(221,83,65,.65)";
+    ctx.shadowColor = "#bd303b";
+    ctx.shadowBlur = 10;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+}
+
+// Animation loop
+function animate() {
+  ctx.clearRect(0, 0, W, H);
+
+  time += 0.012;
+
+  drawParticles();
+  drawDragon();
+
+  requestAnimationFrame(animate);
+}
+
+createParticles();
+animate();
+
+// Demo login interaction only.
+document.getElementById("loginForm")
+.addEventListener("submit", event => {
+  event.preventDefault();
+
+  document.getElementById("message").textContent =
+    "Demo login. Connect an authentication service to continue.";
+});
+</script>
+
+</body>
+</html>
